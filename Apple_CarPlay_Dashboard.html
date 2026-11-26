@@ -1,0 +1,1619 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Apple CarPlay</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Police Inter (proche de SF Pro Display d'Apple) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Leaflet CSS & JS pour la carte GPS Waze / Plans -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+    <!-- Configuration Tailwind -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+                    },
+                    colors: {
+                        carplay: {
+                            darkBg: '#0b0c10',
+                            darkCard: 'rgba(28, 28, 30, 0.85)',
+                            lightCard: 'rgba(255, 255, 255, 0.88)',
+                            wazeBlue: '#33ccff',
+                            wazePurple: '#7b61ff',
+                            applePink: '#fa243c',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Styles généraux et verrouillage du défilement */
+        * {
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #000;
+        }
+
+        /* Fonds d'écran officiels CarPlay iOS 18 */
+        .wallpaper-1-dark {
+            background: radial-gradient(circle at 15% 20%, #1d3557 0%, #0d1321 45%, #000000 100%);
+        }
+        .wallpaper-1-light {
+            background: linear-gradient(135deg, #a8dadc 0%, #f1faee 50%, #e0fbfc 100%);
+        }
+        .wallpaper-2-dark {
+            background: radial-gradient(circle at 80% 20%, #5a189a 0%, #240046 45%, #10002b 100%);
+        }
+        .wallpaper-2-light {
+            background: linear-gradient(135deg, #ffccd5 0%, #fff0f3 50%, #e0aaff 100%);
+        }
+        .wallpaper-3-dark {
+            background: radial-gradient(circle at 50% 0%, #005f73 0%, #0a1128 55%, #000814 100%);
+        }
+        .wallpaper-3-light {
+            background: linear-gradient(135deg, #caf0f8 0%, #ade8f4 50%, #90e0ef 100%);
+        }
+        .wallpaper-4-dark {
+            background: radial-gradient(circle at 30% 80%, #9b2226 0%, #370617 50%, #03071e 100%);
+        }
+        .wallpaper-4-light {
+            background: linear-gradient(135deg, #ffedd8 0%, #f3d5b5 50%, #e7bc91 100%);
+        }
+
+        /* Effet Glassmorphism Apple CarPlay */
+        .cp-glass {
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+        }
+
+        /* Animation de l'orbe Siri */
+        @keyframes siriPulse {
+            0% { transform: scale(0.95) rotate(0deg); box-shadow: 0 0 12px #3b82f6, 0 0 24px #ec4899; }
+            50% { transform: scale(1.08) rotate(180deg); box-shadow: 0 0 20px #8b5cf6, 0 0 35px #06b6d4; }
+            100% { transform: scale(0.95) rotate(360deg); box-shadow: 0 0 12px #3b82f6, 0 0 24px #ec4899; }
+        }
+        .siri-orb {
+            background: conic-gradient(from 0deg, #00f2fe, #4facfe, #f093fb, #f5576c, #00f2fe);
+            animation: siriPulse 4s infinite linear;
+        }
+        .siri-active {
+            animation: siriPulse 1.2s infinite linear !important;
+            transform: scale(1.18);
+        }
+
+        /* Masquer les contrôles Leaflet superflus */
+        .leaflet-control-attribution {
+            display: none !important;
+        }
+        .leaflet-control-zoom {
+            border: none !important;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4) !important;
+        }
+        .leaflet-control-zoom a {
+            background-color: rgba(28, 28, 30, 0.9) !important;
+            color: white !important;
+            border-bottom: 1px solid rgba(255,255,255,0.1) !important;
+            width: 38px !important;
+            height: 38px !important;
+            line-height: 38px !important;
+            font-size: 20px !important;
+        }
+
+        /* Marqueur voiture personnalisé sur la carte */
+        .car-puck {
+            width: 36px;
+            height: 36px;
+            background: #33ccff;
+            border: 4px solid #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 0 18px rgba(51, 204, 255, 0.9);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.3s ease;
+        }
+
+        /* Barres d'égaliseur audio animées */
+        @keyframes eqBar {
+            0%, 100% { height: 25%; }
+            50% { height: 100%; }
+        }
+        .eq-1 { animation: eqBar 0.7s infinite ease-in-out; }
+        .eq-2 { animation: eqBar 0.5s infinite ease-in-out 0.2s; }
+        .eq-3 { animation: eqBar 0.8s infinite ease-in-out 0.4s; }
+
+        /* Scrollbar invisible */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Alerte rotation portrait sur mobile */
+        @media screen and (orientation: portrait) and (max-width: 768px) {
+            #portrait-warning {
+                display: flex !important;
+            }
+        }
+    </style>
+</head>
+<body class="text-white select-none">
+
+    <!-- Message d'invitation à tourner l'écran en mode paysage sur smartphone -->
+    <div id="portrait-warning" class="hidden fixed inset-0 z-[9999] bg-black/95 flex-col items-center justify-center p-8 text-center">
+        <div class="w-20 h-20 mb-6 rounded-2xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center animate-bounce">
+            <svg class="w-10 h-10 text-blue-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <rect x="4" y="2" width="16" height="20" rx="2" ry="2" transform="rotate(90 12 12)"/>
+                <path d="M12 18h.01" transform="rotate(90 12 12)"/>
+            </svg>
+        </div>
+        <h2 class="text-2xl font-bold mb-2">Tournez votre téléphone</h2>
+        <p class="text-gray-400 text-base max-w-xs mb-6">Apple CarPlay fonctionne en mode paysage pour une visibilité optimale sur votre tableau de bord.</p>
+        <button onclick="document.getElementById('portrait-warning').style.display='none'" class="px-6 py-3 bg-white/10 rounded-full text-sm font-medium active:scale-95 transition">
+            Continuer quand même
+        </button>
+    </div>
+
+    <!-- Conteneur Principal Apple CarPlay -->
+    <div id="carplay-root" class="w-screen h-screen flex flex-row overflow-hidden wallpaper-1-dark transition-colors duration-500 relative">
+        
+        <!-- ========================================== -->
+        <!-- 1. BARRE LATÉRALE FIXE (SIDEBAR CARPLAY)   -->
+        <!-- ========================================== -->
+        <aside id="carplay-sidebar" class="w-20 sm:w-24 h-full bg-black/75 dark:bg-black/80 cp-glass border-r border-white/10 flex flex-col items-center justify-between py-3 px-1.5 z-40 shrink-0">
+            
+            <!-- Haut : Heure, Réseau 5G, Batterie -->
+            <div class="flex flex-col items-center w-full">
+                <div id="clock-display" class="text-lg sm:text-xl font-bold tracking-tight text-white leading-none">16:47</div>
+                <div class="flex items-center gap-1.5 mt-1.5 text-[11px] font-semibold text-gray-300">
+                    <!-- Signal 5G -->
+                    <div class="flex items-end gap-[1.5px] h-2.5">
+                        <span class="w-[2.5px] h-1 bg-white rounded-full"></span>
+                        <span class="w-[2.5px] h-1.5 bg-white rounded-full"></span>
+                        <span class="w-[2.5px] h-2 bg-white rounded-full"></span>
+                        <span class="w-[2.5px] h-2.5 bg-white rounded-full"></span>
+                    </div>
+                    <span>5G</span>
+                </div>
+                <!-- Icône Batterie -->
+                <div class="mt-1.5 flex items-center gap-1">
+                    <div class="w-6 h-3 border border-white/60 rounded-[4px] p-[1.5px] flex items-center relative">
+                        <div id="battery-level" class="h-full bg-green-400 rounded-[2px] w-[85%]"></div>
+                    </div>
+                    <div class="w-[2px] h-1.5 bg-white/60 rounded-r-sm"></div>
+                </div>
+            </div>
+
+            <!-- Milieu : 3 dernières applications ouvertes (Dock rapide) -->
+            <div id="sidebar-dock" class="flex flex-col items-center gap-3 my-auto">
+                <!-- Waze -->
+                <button onclick="openApp('waze')" title="Waze" class="w-12 h-12 sm:w-13 sm:h-13 rounded-[14px] bg-[#33ccff] flex items-center justify-center shadow-lg active:scale-90 transition relative group">
+                    <svg class="w-8 h-8 text-gray-900" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 3C7.5 3 4 6.2 4 10.3c0 2.5 1.3 4.7 3.3 6-.2.9-.8 1.8-1.5 2.4-.3.3-.1.8.3.8 1.5 0 2.9-.6 3.9-1.4.6.1 1.3.2 2 .2 4.5 0 8-3.2 8-7.3S16.5 3 12 3zm-2.5 6.5c.6 0 1 .4 1 1s-.4 1-1 1-1-.4-1-1 .4-1 1-1zm5 0c.6 0 1 .4 1 1s-.4 1-1 1-1-.4-1-1 .4-1 1-1zm-2.5 4.8c-1.5 0-2.8-.8-3.4-2 .2-.3.6-.4.9-.2.5.8 1.4 1.3 2.5 1.3s2-.5 2.5-1.3c.3-.2.7-.1.9.2-.6 1.2-1.9 2-3.4 2z"/>
+                    </svg>
+                </button>
+
+                <!-- Apple Music -->
+                <button onclick="openApp('music')" title="Apple Music" class="w-12 h-12 sm:w-13 sm:h-13 rounded-[14px] bg-gradient-to-b from-[#ff5e62] to-[#fa243c] flex items-center justify-center shadow-lg active:scale-90 transition">
+                    <svg class="w-7 h-7 text-white" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+                    </svg>
+                </button>
+
+                <!-- Téléphone -->
+                <button onclick="openApp('phone')" title="Téléphone" class="w-12 h-12 sm:w-13 sm:h-13 rounded-[14px] bg-gradient-to-b from-[#4cd964] to-[#28cd41] flex items-center justify-center shadow-lg active:scale-90 transition">
+                    <svg class="w-7 h-7 text-white" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Bas : Bouton Accueil CarPlay (Grille / Split-screen) & Bouton Siri -->
+            <div class="flex flex-col items-center gap-3">
+                <!-- Bouton Accueil (Bascule Dashboard <-> Grille d'applis) -->
+                <button id="home-btn" onclick="toggleHomeView()" title="Écran d'accueil / Dashboard" class="w-12 h-12 rounded-2xl bg-white/15 hover:bg-white/25 active:scale-90 transition flex items-center justify-center">
+                    <!-- Icône Split-screen (affichée quand on est dans une app ou la grille) -->
+                    <svg id="icon-split" class="hidden w-6 h-6 text-white" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="3" y="4" width="10" height="16" rx="2.5"/>
+                        <rect x="15" y="4" width="6" height="7" rx="2"/>
+                        <rect x="15" y="13" width="6" height="7" rx="2"/>
+                    </svg>
+                    <!-- Icône Grille (affichée quand on est sur le Dashboard) -->
+                    <svg id="icon-grid" class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="currentColor">
+                        <rect x="3" y="3" width="5" height="5" rx="1.2"/>
+                        <rect x="9.5" y="3" width="5" height="5" rx="1.2"/>
+                        <rect x="16" y="3" width="5" height="5" rx="1.2"/>
+                        <rect x="3" y="9.5" width="5" height="5" rx="1.2"/>
+                        <rect x="9.5" y="9.5" width="5" height="5" rx="1.2"/>
+                        <rect x="16" y="9.5" width="5" height="5" rx="1.2"/>
+                        <rect x="3" y="16" width="5" height="5" rx="1.2"/>
+                        <rect x="9.5" y="16" width="5" height="5" rx="1.2"/>
+                        <rect x="16" y="16" width="5" height="5" rx="1.2"/>
+                    </svg>
+                </button>
+
+                <!-- Orbe Siri interactif -->
+                <button id="siri-btn" onclick="triggerSiri()" title="Activer Siri" class="w-11 h-11 rounded-full p-[2px] bg-white/20 flex items-center justify-center active:scale-90 transition">
+                    <div id="siri-orb-inner" class="w-full h-full rounded-full siri-orb"></div>
+                </button>
+            </div>
+        </aside>
+
+        <!-- ========================================== -->
+        <!-- 2. ZONE PRINCIPALE DYNAMIQUE               -->
+        <!-- ========================================== -->
+        <main class="flex-1 h-full relative overflow-hidden p-3 sm:p-4">
+
+            <!-- Bouton flottant Plein Écran & Mode Nuit discret en haut à droite -->
+            <div class="absolute top-3 right-3 z-50 flex items-center gap-2">
+                <button onclick="toggleTheme()" title="Mode Jour / Nuit" class="px-3 py-1.5 rounded-full bg-black/60 hover:bg-black/80 cp-glass border border-white/15 text-xs font-medium text-white flex items-center gap-1.5 shadow-lg active:scale-95 transition">
+                    <span id="theme-icon">🌙</span>
+                    <span class="hidden sm:inline" id="theme-label">Nuit</span>
+                </button>
+                <button onclick="toggleFullscreen()" title="Mode Plein Écran Voiture" class="px-3 py-1.5 rounded-full bg-blue-600/85 hover:bg-blue-600 cp-glass border border-white/20 text-xs font-semibold text-white flex items-center gap-1.5 shadow-lg active:scale-95 transition">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+                    </svg>
+                    <span>Plein écran</span>
+                </button>
+            </div>
+
+            <!-- =================================================== -->
+            <!-- VUE A : DASHBOARD SPLIT-SCREEN CARPLAY (PAR DÉFAUT) -->
+            <!-- =================================================== -->
+            <section id="view-dashboard" class="w-full h-full grid grid-cols-12 grid-rows-6 gap-3 sm:gap-4 transition-all duration-300">
+                
+                <!-- Carte Principale Gauche (7 colonnes) : Carte GPS Waze interactive -->
+                <div class="col-span-7 row-span-6 rounded-[26px] overflow-hidden relative shadow-2xl border border-white/15 bg-gray-900 group">
+                    <!-- Conteneur Carte Leaflet Dashboard -->
+                    <div id="dashboard-map" class="w-full h-full z-10"></div>
+
+                    <!-- Badge Waze & Vitesse en bas à gauche de la carte -->
+                    <div class="absolute bottom-3 left-3 z-20 flex items-center gap-2.5">
+                        <div class="w-14 h-14 rounded-full bg-black/85 cp-glass border-2 border-[#33ccff] flex flex-col items-center justify-center shadow-lg">
+                            <span id="dash-speed" class="text-xl font-extrabold text-white leading-none">50</span>
+                            <span class="text-[9px] font-bold text-[#33ccff] uppercase">km/h</span>
+                        </div>
+                        <button onclick="openApp('waze')" class="px-4 py-2.5 rounded-2xl bg-black/80 hover:bg-black cp-glass border border-white/15 text-white text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-lg active:scale-95 transition">
+                            <span class="w-2.5 h-2.5 rounded-full bg-[#33ccff] animate-pulse"></span>
+                            Ouvrir Waze
+                        </button>
+                    </div>
+
+                    <!-- Bouton signalement rapide Waze sur le dashboard -->
+                    <button onclick="openWazeReportModal()" class="absolute bottom-3 right-3 z-20 w-12 h-12 rounded-full bg-[#ff7b00] hover:bg-[#ff8c1a] text-white flex items-center justify-center shadow-xl border-2 border-white/30 active:scale-90 transition" title="Signaler un incident Waze">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                            <path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Carte Supérieure Droite (5 colonnes, 3 lignes) : Navigation / Prochaine direction -->
+                <div onclick="openApp('waze')" class="col-span-5 row-span-3 rounded-[26px] bg-white/90 dark:bg-[#1c1c1e]/90 cp-glass border border-black/10 dark:border-white/15 p-4 flex flex-col justify-between shadow-2xl cursor-pointer active:scale-[0.99] transition text-gray-900 dark:text-white">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-center gap-3">
+                            <div id="dash-nav-icon" class="w-12 h-12 rounded-2xl bg-[#33ccff] text-gray-950 flex items-center justify-center shrink-0 shadow-md">
+                                <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <div id="dash-nav-dist" class="text-2xl sm:text-3xl font-extrabold tracking-tight leading-none">Clermont-Fd</div>
+                                <div id="dash-nav-street" class="text-xs sm:text-sm font-medium text-gray-500 dark:text-gray-400 mt-1 line-clamp-1">Place de Jaude • Prêt à partir</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Destinations rapides ou ETA en cours -->
+                    <div id="dash-nav-footer" class="grid grid-cols-2 gap-2 mt-2">
+                        <button onclick="event.stopPropagation(); quickRouteTo('Gare SNCF Clermont-Ferrand', 45.7786, 3.1008)" class="px-3 py-2 rounded-xl bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 text-left transition flex items-center gap-2">
+                            <span class="text-base">🚉</span>
+                            <div class="overflow-hidden">
+                                <div class="text-xs font-bold truncate">Gare SNCF</div>
+                                <div class="text-[10px] text-gray-500 dark:text-gray-400">6 min • 2,4 km</div>
+                            </div>
+                        </button>
+                        <button onclick="event.stopPropagation(); quickRouteTo('Puy de Dôme', 45.7720, 2.9642)" class="px-3 py-2 rounded-xl bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 text-left transition flex items-center gap-2">
+                            <span class="text-base">⛰️</span>
+                            <div class="overflow-hidden">
+                                <div class="text-xs font-bold truncate">Puy de Dôme</div>
+                                <div class="text-[10px] text-gray-500 dark:text-gray-400">19 min • 14 km</div>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Carte Inférieure Droite (5 colonnes, 3 lignes) : Lecteur Apple Music -->
+                <div class="col-span-5 row-span-3 rounded-[26px] bg-white/90 dark:bg-[#1c1c1e]/90 cp-glass border border-black/10 dark:border-white/15 p-4 flex flex-col justify-between shadow-2xl text-gray-900 dark:text-white">
+                    <div onclick="openApp('music')" class="flex items-center gap-3.5 cursor-pointer">
+                        <!-- Pochette album -->
+                        <div id="dash-album-art" class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-rose-500 via-pink-600 to-purple-700 flex items-center justify-center shadow-lg shrink-0 relative overflow-hidden">
+                            <svg class="w-8 h-8 text-white/90" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+                            </svg>
+                            <!-- Égaliseur animé si en lecture -->
+                            <div id="dash-eq" class="hidden absolute bottom-1.5 right-1.5 flex items-end gap-[2px] h-3 bg-black/50 px-1 py-0.5 rounded">
+                                <span class="w-[2px] bg-rose-400 eq-1"></span>
+                                <span class="w-[2px] bg-rose-400 eq-2"></span>
+                                <span class="w-[2px] bg-rose-400 eq-3"></span>
+                            </div>
+                        </div>
+                        <div class="overflow-hidden flex-1">
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-[#fa243c]">Apple Music</span>
+                            </div>
+                            <h3 id="dash-track-title" class="text-base sm:text-lg font-bold truncate leading-tight">FIP Radio (Direct)</h3>
+                            <p id="dash-track-artist" class="text-xs sm:text-sm text-gray-500 dark:text-gray-400 truncate">Radio France • Éclectique</p>
+                        </div>
+                    </div>
+
+                    <!-- Barre de progression -->
+                    <div class="w-full bg-black/10 dark:bg-white/15 h-1.5 rounded-full overflow-hidden my-1">
+                        <div id="dash-progress-bar" class="bg-[#fa243c] h-full w-1/3 rounded-full transition-all duration-300"></div>
+                    </div>
+
+                    <!-- Contrôles Lecture -->
+                    <div class="flex items-center justify-around pt-0.5">
+                        <button onclick="prevTrack()" class="p-2 rounded-full hover:bg-black/10 dark:hover:bg-white/10 active:scale-90 transition">
+                            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+                        </button>
+                        <button onclick="togglePlay()" id="dash-play-btn" class="w-12 h-12 rounded-full bg-gray-900 dark:bg-white text-white dark:text-black flex items-center justify-center shadow-md active:scale-90 transition">
+                            <svg id="dash-play-icon" class="w-6 h-6 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        </button>
+                        <button onclick="nextTrack()" class="p-2 rounded-full hover:bg-black/10 dark:hover:bg-white/10 active:scale-90 transition">
+                            <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =================================================== -->
+            <!-- VUE B : GRILLE D'APPLICATIONS CARPLAY               -->
+            <!-- =================================================== -->
+            <section id="view-grid" class="hidden w-full h-full flex-col justify-between py-2 px-2 sm:px-6">
+                <div class="grid grid-cols-4 sm:grid-cols-4 grid-rows-2 gap-4 sm:gap-6 my-auto max-w-4xl mx-auto w-full">
+                    
+                    <!-- 1. Téléphone -->
+                    <button onclick="openApp('phone')" class="flex flex-col items-center gap-2 group active:scale-90 transition">
+                        <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-[22px] bg-gradient-to-b from-[#4cd964] to-[#28cd41] flex items-center justify-center shadow-xl border border-white/20">
+                            <svg class="w-9 h-9 sm:w-11 sm:h-11 text-white" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/>
+                            </svg>
+                        </div>
+                        <span class="text-xs sm:text-sm font-semibold text-white drop-shadow">Téléphone</span>
+                    </button>
+
+                    <!-- 2. Apple Music -->
+                    <button onclick="openApp('music')" class="flex flex-col items-center gap-2 group active:scale-90 transition">
+                        <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-[22px] bg-gradient-to-b from-[#ff5e62] to-[#fa243c] flex items-center justify-center shadow-xl border border-white/20">
+                            <svg class="w-9 h-9 sm:w-11 sm:h-11 text-white" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+                            </svg>
+                        </div>
+                        <span class="text-xs sm:text-sm font-semibold text-white drop-shadow">Musique</span>
+                    </button>
+
+                    <!-- 3. Waze -->
+                    <button onclick="openApp('waze')" class="flex flex-col items-center gap-2 group active:scale-90 transition">
+                        <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-[22px] bg-[#33ccff] flex items-center justify-center shadow-xl border border-white/20">
+                            <svg class="w-11 h-11 sm:w-13 sm:h-13 text-gray-900" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M12 3C7.5 3 4 6.2 4 10.3c0 2.5 1.3 4.7 3.3 6-.2.9-.8 1.8-1.5 2.4-.3.3-.1.8.3.8 1.5 0 2.9-.6 3.9-1.4.6.1 1.3.2 2 .2 4.5 0 8-3.2 8-7.3S16.5 3 12 3zm-2.5 6.5c.6 0 1 .4 1 1s-.4 1-1 1-1-.4-1-1 .4-1 1-1zm5 0c.6 0 1 .4 1 1s-.4 1-1 1-1-.4-1-1 .4-1 1-1zm-2.5 4.8c-1.5 0-2.8-.8-3.4-2 .2-.3.6-.4.9-.2.5.8 1.4 1.3 2.5 1.3s2-.5 2.5-1.3c.3-.2.7-.1.9.2-.6 1.2-1.9 2-3.4 2z"/>
+                            </svg>
+                        </div>
+                        <span class="text-xs sm:text-sm font-semibold text-white drop-shadow">Waze</span>
+                    </button>
+
+                    <!-- 4. Messages -->
+                    <button onclick="openApp('messages')" class="flex flex-col items-center gap-2 group active:scale-90 transition relative">
+                        <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-[22px] bg-gradient-to-b from-[#5efce8] via-[#34c759] to-[#28a745] flex items-center justify-center shadow-xl border border-white/20">
+                            <svg class="w-9 h-9 sm:w-11 sm:h-11 text-white" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2z"/>
+                            </svg>
+                        </div>
+                        <span class="absolute -top-1 right-3 sm:right-6 w-6 h-6 rounded-full bg-red-500 text-white text-xs font-bold flex items-center justify-center shadow">2</span>
+                        <span class="text-xs sm:text-sm font-semibold text-white drop-shadow">Messages</span>
+                    </button>
+
+                    <!-- 5. WhatsApp -->
+                    <button onclick="openApp('whatsapp')" class="flex flex-col items-center gap-2 group active:scale-90 transition">
+                        <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-[22px] bg-gradient-to-b from-[#25D366] to-[#128C7E] flex items-center justify-center shadow-xl border border-white/20">
+                            <svg class="w-9 h-9 sm:w-11 sm:h-11 text-white" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.82 14.01c-.24.68-1.41 1.3-1.95 1.38-.51.08-1.15.11-1.86-.12-.43-.14-.99-.33-1.7-.64-2.99-1.29-4.94-4.31-5.09-4.51-.15-.2-1.22-1.62-1.22-3.09 0-1.47.77-2.19 1.04-2.49.27-.3.6-.37.8-.37.2 0 .4 0 .57.01.18.01.43-.07.67.51.24.59.83 2.02.9 2.17.07.15.12.32.02.52-.1.2-.15.32-.3.5-.15.17-.31.39-.45.52-.15.15-.3.31-.13.61.17.3.77 1.27 1.65 2.05 1.13 1.01 2.09 1.32 2.39 1.47.3.15.47.12.65-.07.17-.2.75-.87.95-1.17.2-.3.4-.25.67-.15.27.1 1.74.82 2.04.97.3.15.5.22.57.35.08.12.08.72-.16 1.4z"/>
+                            </svg>
+                        </div>
+                        <span class="text-xs sm:text-sm font-semibold text-white drop-shadow">WhatsApp</span>
+                    </button>
+
+                    <!-- 6. Calendrier -->
+                    <button onclick="openApp('calendar')" class="flex flex-col items-center gap-2 group active:scale-90 transition">
+                        <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-[22px] bg-white flex flex-col items-center justify-center shadow-xl border border-black/10 overflow-hidden">
+                            <span class="text-[10px] font-extrabold text-red-500 uppercase tracking-wider mt-1">JEU</span>
+                            <span class="text-2xl sm:text-3xl font-light text-gray-900 leading-none mb-1">26</span>
+                        </div>
+                        <span class="text-xs sm:text-sm font-semibold text-white drop-shadow">Calendrier</span>
+                    </button>
+
+                    <!-- 7. Véhicule (Télémétrie) -->
+                    <button onclick="openApp('vehicle')" class="flex flex-col items-center gap-2 group active:scale-90 transition">
+                        <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-[22px] bg-gradient-to-b from-slate-700 to-slate-900 flex items-center justify-center shadow-xl border border-white/20">
+                            <svg class="w-9 h-9 sm:w-11 sm:h-11 text-cyan-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 17h.01M16 17h.01M3 11l1.5-4.5A2 2 0 016.4 5h11.2a2 2 0 011.9 1.5L21 11m-18 0h18v6a1 1 0 01-1 1h-1a1 1 0 01-1-1v-1H6v1a1 1 0 01-1 1H4a1 1 0 01-1-1v-6z"/>
+                            </svg>
+                        </div>
+                        <span class="text-xs sm:text-sm font-semibold text-white drop-shadow">Véhicule</span>
+                    </button>
+
+                    <!-- 8. Réglages -->
+                    <button onclick="openApp('settings')" class="flex flex-col items-center gap-2 group active:scale-90 transition">
+                        <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-[22px] bg-gradient-to-b from-gray-400 to-gray-600 flex items-center justify-center shadow-xl border border-white/20">
+                            <svg class="w-9 h-9 sm:w-11 sm:h-11 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                                <circle cx="12" cy="12" r="3"/>
+                            </svg>
+                        </div>
+                        <span class="text-xs sm:text-sm font-semibold text-white drop-shadow">Réglages</span>
+                    </button>
+                </div>
+
+                <!-- Indicateur de page CarPlay -->
+                <div class="flex items-center justify-center gap-2 pb-1">
+                    <span class="w-2 h-2 rounded-full bg-white"></span>
+                    <span class="w-2 h-2 rounded-full bg-white/30"></span>
+                </div>
+            </section>
+
+            <!-- =================================================== -->
+            <!-- VUE C : APPLICATION WAZE (PLEIN ÉCRAN INTERACTIF)   -->
+            <!-- =================================================== -->
+            <section id="app-waze" class="hidden w-full h-full rounded-[26px] overflow-hidden relative shadow-2xl border border-white/15 bg-gray-900">
+                <!-- Carte Leaflet Waze Plein Écran -->
+                <div id="waze-full-map" class="w-full h-full z-10"></div>
+
+                <!-- Bandeau supérieur d'instructions de navigation (Style Waze) -->
+                <div class="absolute top-3 left-3 right-36 z-20 flex flex-col gap-2">
+                    <div class="bg-[#1b2234]/95 cp-glass border border-[#33ccff]/40 rounded-2xl p-3 shadow-2xl flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-12 h-12 rounded-xl bg-[#33ccff] text-gray-950 flex items-center justify-center shrink-0">
+                                <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 10l7-7m0 0l7 7m-7-7v18"/>
+                                </svg>
+                            </div>
+                            <div>
+                                <div id="waze-instruction-dist" class="text-xl sm:text-2xl font-extrabold text-white leading-none">Navigation prête</div>
+                                <div id="waze-instruction-text" class="text-xs sm:text-sm text-[#33ccff] font-medium mt-1">Recherchez une destination ou activez le GPS</div>
+                            </div>
+                        </div>
+
+                        <!-- Barre de recherche adresse -->
+                        <div class="hidden md:flex items-center bg-black/50 border border-white/15 rounded-xl px-3 py-1.5 w-64">
+                            <input id="waze-search-input" type="text" placeholder="Où allez-vous ?" onkeydown="if(event.key==='Enter') searchWazeAddress()" class="bg-transparent text-sm text-white placeholder-gray-400 focus:outline-none w-full">
+                            <button onclick="searchWazeAddress()" class="text-[#33ccff] font-bold text-sm ml-2">Go</button>
+                        </div>
+                    </div>
+
+                    <!-- Barre de recherche mobile compacte -->
+                    <div class="flex md:hidden items-center bg-[#1b2234]/95 cp-glass border border-white/15 rounded-xl px-3 py-2 shadow-lg">
+                        <input id="waze-search-input-mobile" type="text" placeholder="Rechercher une adresse (ex: Lyon, Jaude...)" onkeydown="if(event.key==='Enter') searchWazeAddress(true)" class="bg-transparent text-sm text-white placeholder-gray-400 focus:outline-none w-full">
+                        <button onclick="searchWazeAddress(true)" class="px-3 py-1 bg-[#33ccff] text-gray-950 rounded-lg font-bold text-xs ml-2">Aller</button>
+                    </div>
+                </div>
+
+                <!-- Barre inférieure Waze : Compteur vitesse, ETA, GPS réel, Signalement -->
+                <div class="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-2">
+                    <!-- Vitesse + Bouton GPS réel -->
+                    <div class="flex items-center gap-2">
+                        <div class="w-16 h-16 rounded-full bg-[#1b2234]/95 cp-glass border-4 border-[#33ccff] flex flex-col items-center justify-center shadow-2xl">
+                            <span id="waze-speed" class="text-2xl font-extrabold text-white leading-none">50</span>
+                            <span class="text-[9px] font-bold text-[#33ccff]">KM/H</span>
+                        </div>
+
+                        <button onclick="locateUserGPS()" id="gps-btn" class="px-3.5 py-2.5 rounded-2xl bg-[#1b2234]/95 hover:bg-[#26304a] cp-glass border border-white/15 text-white text-xs font-semibold flex items-center gap-2 shadow-xl active:scale-95 transition">
+                            <svg class="w-4 h-4 text-[#33ccff]" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                                <circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>
+                            </svg>
+                            <span id="gps-btn-text">Position GPS</span>
+                        </button>
+                    </div>
+
+                    <!-- Panneau ETA / Temps restant -->
+                    <div id="waze-eta-box" class="bg-[#1b2234]/95 cp-glass border border-white/15 rounded-2xl px-4 py-2 flex items-center gap-4 shadow-2xl">
+                        <div class="text-center">
+                            <div id="waze-eta-time" class="text-base sm:text-lg font-extrabold text-green-400">--:--</div>
+                            <div class="text-[10px] text-gray-400 uppercase">Arrivée</div>
+                        </div>
+                        <div class="h-6 w-[1px] bg-white/15"></div>
+                        <div class="text-center">
+                            <div id="waze-eta-dur" class="text-base sm:text-lg font-extrabold text-white">-- min</div>
+                            <div id="waze-eta-dist" class="text-[10px] text-gray-400">0 km</div>
+                        </div>
+                        <button id="waze-cancel-route" onclick="clearRoute()" class="hidden px-2.5 py-1.5 rounded-xl bg-red-500/20 text-red-400 border border-red-500/30 text-xs font-bold">
+                            Arrêter
+                        </button>
+                    </div>
+
+                    <!-- Bouton Signalement Waze -->
+                    <button onclick="openWazeReportModal()" class="w-14 h-14 rounded-full bg-[#ff7b00] hover:bg-[#ff912b] text-white flex items-center justify-center shadow-2xl border-2 border-white/40 active:scale-90 transition">
+                        <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                            <path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                        </svg>
+                    </button>
+                </div>
+            </section>
+
+            <!-- =================================================== -->
+            <!-- VUE D : APPLICATION APPLE MUSIC (COMPTE + AUDIO)    -->
+            <!-- =================================================== -->
+            <section id="app-music" class="hidden w-full h-full rounded-[26px] bg-white/95 dark:bg-[#161618]/95 cp-glass border border-white/15 shadow-2xl overflow-hidden flex flex-col text-gray-900 dark:text-white">
+                
+                <!-- En-tête Apple Music avec onglets & bouton Connexion / Import -->
+                <div class="px-5 pt-4 pb-3 border-b border-black/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 pr-44">
+                    <div class="flex items-center gap-2">
+                        <div class="w-8 h-8 rounded-lg bg-[#fa243c] flex items-center justify-center text-white">
+                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                        </div>
+                        <span class="font-bold text-lg tracking-tight">Apple Music</span>
+                    </div>
+
+                    <!-- Bouton Connexion Compte / Import Fichiers Audio locaux -->
+                    <div class="flex items-center gap-2">
+                        <label class="px-3 py-1.5 rounded-full bg-[#fa243c]/15 hover:bg-[#fa243c]/25 text-[#fa243c] border border-[#fa243c]/30 text-xs font-bold cursor-pointer flex items-center gap-1.5 active:scale-95 transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+                            </svg>
+                            <span>Importer MP3/Audio</span>
+                            <input type="file" id="audio-file-input" accept="audio/*" multiple onchange="handleAudioUpload(event)" class="hidden">
+                        </label>
+
+                        <button id="apple-account-btn" onclick="openAppleAccountModal()" class="px-3 py-1.5 rounded-full bg-black/10 dark:bg-white/10 hover:bg-white/20 text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition">
+                            <span class="w-2 h-2 rounded-full bg-amber-400" id="apple-account-dot"></span>
+                            <span id="apple-account-label">Connecter compte</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Corps Apple Music : Liste des pistes/radios à gauche + Lecteur actif à droite -->
+                <div class="flex-1 grid grid-cols-12 overflow-hidden">
+                    
+                    <!-- Colonne Gauche : Playlists, Radios Live & Fichiers importés -->
+                    <div class="col-span-7 border-r border-black/10 dark:border-white/10 overflow-y-auto no-scrollbar p-4 space-y-2" id="music-playlist-container">
+                        <!-- Injecté dynamiquement par JS -->
+                    </div>
+
+                    <!-- Colonne Droite : Lecteur en cours grand format -->
+                    <div class="col-span-5 p-4 flex flex-col items-center justify-center text-center bg-black/5 dark:bg-black/25">
+                        <div id="music-big-art" class="w-28 h-28 sm:w-36 sm:h-36 rounded-3xl bg-gradient-to-br from-rose-500 via-pink-600 to-purple-700 flex items-center justify-center shadow-2xl mb-3 relative">
+                            <svg class="w-14 h-14 text-white/90" viewBox="0 0 24 24" fill="currentColor">
+                                <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+                            </svg>
+                        </div>
+
+                        <h3 id="music-big-title" class="text-base sm:text-lg font-extrabold truncate max-w-full">FIP Radio (Direct)</h3>
+                        <p id="music-big-artist" class="text-xs text-gray-500 dark:text-gray-400 truncate max-w-full mb-3">Radio France • Flux Direct</p>
+
+                        <!-- Contrôles principaux -->
+                        <div class="flex items-center gap-5">
+                            <button onclick="prevTrack()" class="p-2.5 rounded-full bg-black/5 dark:bg-white/10 active:scale-90 transition">
+                                <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+                            </button>
+                            <button onclick="togglePlay()" class="w-14 h-14 rounded-full bg-[#fa243c] text-white flex items-center justify-center shadow-lg active:scale-90 transition">
+                                <svg id="music-big-play-icon" class="w-7 h-7 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                            </button>
+                            <button onclick="nextTrack()" class="p-2.5 rounded-full bg-black/5 dark:bg-white/10 active:scale-90 transition">
+                                <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                            </button>
+                        </div>
+
+                        <!-- Contrôle du volume -->
+                        <div class="w-full max-w-[200px] flex items-center gap-2 mt-4">
+                            <span class="text-xs">🔈</span>
+                            <input type="range" min="0" max="1" step="0.05" value="0.85" oninput="setAudioVolume(this.value)" class="w-full accent-[#fa243c] h-1.5 bg-gray-600 rounded-lg cursor-pointer">
+                            <span class="text-xs">🔊</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =================================================== -->
+            <!-- VUE E : APPLICATION TÉLÉPHONE                       -->
+            <!-- =================================================== -->
+            <section id="app-phone" class="hidden w-full h-full rounded-[26px] bg-white/95 dark:bg-[#161618]/95 cp-glass border border-white/15 shadow-2xl overflow-hidden grid grid-cols-12 text-gray-900 dark:text-white">
+                
+                <!-- Colonne Gauche : Favoris & Récents -->
+                <div class="col-span-6 border-r border-black/10 dark:border-white/10 p-4 flex flex-col overflow-y-auto no-scrollbar">
+                    <h2 class="text-lg font-extrabold mb-3 flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-green-500"></span>
+                        Favoris & Récents
+                    </h2>
+                    <div class="space-y-2">
+                        <button onclick="startCall('Maison 🏠', '04 73 12 34 56')" class="w-full p-3 rounded-2xl bg-black/5 dark:bg-white/10 hover:bg-green-500/20 flex items-center justify-between transition active:scale-98">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-full bg-green-500/20 text-green-400 font-bold flex items-center justify-center">M</div>
+                                <div class="text-left">
+                                    <div class="font-bold text-sm">Maison 🏠</div>
+                                    <div class="text-xs text-gray-400">Mobile • Favori</div>
+                                </div>
+                            </div>
+                            <span class="text-green-400 text-lg">📞</span>
+                        </button>
+                        <button onclick="startCall('Camille ❤️', '06 42 89 10 22')" class="w-full p-3 rounded-2xl bg-black/5 dark:bg-white/10 hover:bg-green-500/20 flex items-center justify-between transition active:scale-98">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-full bg-pink-500/20 text-pink-400 font-bold flex items-center justify-center">C</div>
+                                <div class="text-left">
+                                    <div class="font-bold text-sm">Camille ❤️</div>
+                                    <div class="text-xs text-gray-400">iPhone • Il y a 25 min</div>
+                                </div>
+                            </div>
+                            <span class="text-green-400 text-lg">📞</span>
+                        </button>
+                        <button onclick="startCall('Lucas Bureau', '06 18 55 43 90')" class="w-full p-3 rounded-2xl bg-black/5 dark:bg-white/10 hover:bg-green-500/20 flex items-center justify-between transition active:scale-98">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-full bg-blue-500/20 text-blue-400 font-bold flex items-center justify-center">L</div>
+                                <div class="text-left">
+                                    <div class="font-bold text-sm">Lucas Bureau</div>
+                                    <div class="text-xs text-gray-400">Travail • Hier</div>
+                                </div>
+                            </div>
+                            <span class="text-green-400 text-lg">📞</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Colonne Droite : Clavier numérique ou Écran d'appel en cours -->
+                <div class="col-span-6 p-4 flex flex-col items-center justify-center relative">
+                    <!-- Clavier -->
+                    <div id="phone-keypad-view" class="w-full max-w-xs flex flex-col items-center">
+                        <div class="w-full h-10 mb-2 flex items-center justify-center gap-2">
+                            <span id="dial-display" class="text-2xl font-bold tracking-wider truncate"></span>
+                            <button onclick="backspaceDial()" class="text-gray-400 hover:text-white text-lg px-2">⌫</button>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2.5 w-full">
+                            <button onclick="appendDial('1')" class="py-2.5 rounded-2xl bg-black/10 dark:bg-white/10 font-bold text-lg active:bg-white/30">1</button>
+                            <button onclick="appendDial('2')" class="py-2.5 rounded-2xl bg-black/10 dark:bg-white/10 font-bold text-lg active:bg-white/30">2</button>
+                            <button onclick="appendDial('3')" class="py-2.5 rounded-2xl bg-black/10 dark:bg-white/10 font-bold text-lg active:bg-white/30">3</button>
+                            <button onclick="appendDial('4')" class="py-2.5 rounded-2xl bg-black/10 dark:bg-white/10 font-bold text-lg active:bg-white/30">4</button>
+                            <button onclick="appendDial('5')" class="py-2.5 rounded-2xl bg-black/10 dark:bg-white/10 font-bold text-lg active:bg-white/30">5</button>
+                            <button onclick="appendDial('6')" class="py-2.5 rounded-2xl bg-black/10 dark:bg-white/10 font-bold text-lg active:bg-white/30">6</button>
+                            <button onclick="appendDial('7')" class="py-2.5 rounded-2xl bg-black/10 dark:bg-white/10 font-bold text-lg active:bg-white/30">7</button>
+                            <button onclick="appendDial('8')" class="py-2.5 rounded-2xl bg-black/10 dark:bg-white/10 font-bold text-lg active:bg-white/30">8</button>
+                            <button onclick="appendDial('9')" class="py-2.5 rounded-2xl bg-black/10 dark:bg-white/10 font-bold text-lg active:bg-white/30">9</button>
+                            <button onclick="appendDial('*')" class="py-2.5 rounded-2xl bg-black/10 dark:bg-white/10 font-bold text-lg active:bg-white/30">*</button>
+                            <button onclick="appendDial('0')" class="py-2.5 rounded-2xl bg-black/10 dark:bg-white/10 font-bold text-lg active:bg-white/30">0</button>
+                            <button onclick="appendDial('#')" class="py-2.5 rounded-2xl bg-black/10 dark:bg-white/10 font-bold text-lg active:bg-white/30">#</button>
+                        </div>
+                        <button onclick="startCall(document.getElementById('dial-display').innerText || 'Numéro inconnu', '')" class="mt-3 w-14 h-14 rounded-full bg-green-500 hover:bg-green-400 text-white flex items-center justify-center shadow-lg active:scale-90 transition">
+                            <svg class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>
+                        </button>
+                    </div>
+
+                    <!-- Écran Appel Actif -->
+                    <div id="phone-active-call-view" class="hidden flex-col items-center justify-center text-center">
+                        <div class="w-20 h-20 rounded-full bg-green-500/20 border-2 border-green-400 flex items-center justify-center text-3xl mb-3 animate-pulse">👤</div>
+                        <h3 id="call-contact-name" class="text-xl font-extrabold">Camille ❤️</h3>
+                        <p id="call-timer" class="text-sm text-green-400 font-mono mt-1">00:00</p>
+                        <button onclick="endCall()" class="mt-6 w-16 h-16 rounded-full bg-red-600 hover:bg-red-500 text-white flex items-center justify-center shadow-xl active:scale-90 transition">
+                            <svg class="w-8 h-8 rotate-[135deg]" fill="currentColor" viewBox="0 0 24 24"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =================================================== -->
+            <!-- VUE F : MESSAGES & WHATSAPP (LECTURE VOCALE SIRI)   -->
+            <!-- =================================================== -->
+            <section id="app-messages" class="hidden w-full h-full rounded-[26px] bg-white/95 dark:bg-[#161618]/95 cp-glass border border-white/15 shadow-2xl p-5 flex flex-col justify-between text-gray-900 dark:text-white">
+                <div>
+                    <h2 id="msg-app-title" class="text-xl font-extrabold mb-1">Messages • Lecture Vocale</h2>
+                    <p class="text-xs text-gray-400 mb-4">Touchez un message pour que Siri le lise à voix haute sans quitter la route des yeux.</p>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <button onclick="readMessageAloud('Camille', 'Coucou ! Tu penses passer prendre le pain avant de rentrer ce soir ?')" class="p-4 rounded-2xl bg-black/5 dark:bg-white/10 hover:bg-blue-500/20 border border-white/10 text-left flex items-center justify-between transition active:scale-98">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
+                                    <span class="font-bold text-base">Camille ❤️</span>
+                                    <span class="text-xs text-gray-400">16:42</span>
+                                </div>
+                                <p class="text-xs text-gray-400 mt-1 line-clamp-1">Touchez pour écouter le message...</p>
+                            </div>
+                            <span class="text-2xl">🔊</span>
+                        </button>
+
+                        <button onclick="readMessageAloud('Lucas', 'Salut, la réunion de demain matin est décalée à 10 heures. Bonne route !')" class="p-4 rounded-2xl bg-black/5 dark:bg-white/10 hover:bg-blue-500/20 border border-white/10 text-left flex items-center justify-between transition active:scale-98">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>
+                                    <span class="font-bold text-base">Lucas Bureau</span>
+                                    <span class="text-xs text-gray-400">16:15</span>
+                                </div>
+                                <p class="text-xs text-gray-400 mt-1 line-clamp-1">Touchez pour écouter le message...</p>
+                            </div>
+                            <span class="text-2xl">🔊</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Réponses rapides sécurisées conduite -->
+                <div class="border-t border-black/10 dark:border-white/10 pt-3">
+                    <div class="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Réponse rapide en un geste :</div>
+                    <div class="flex flex-wrap gap-2">
+                        <button onclick="sendQuickReply('J’arrive dans 5 minutes !')" class="px-4 py-2.5 rounded-xl bg-blue-600 text-white text-xs sm:text-sm font-semibold active:scale-95 transition">🚗 J'arrive dans 5 min</button>
+                        <button onclick="sendQuickReply('Je conduis, je te rappelle dès que je suis garé.')" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-semibold active:scale-95 transition">🛑 Je conduis, je te rappelle</button>
+                        <button onclick="sendQuickReply('Bien reçu, merci !')" class="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs sm:text-sm font-semibold active:scale-95 transition">👍 Bien reçu</button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =================================================== -->
+            <!-- VUE G : CALENDRIER                                  -->
+            <!-- =================================================== -->
+            <section id="app-calendar" class="hidden w-full h-full rounded-[26px] bg-white/95 dark:bg-[#161618]/95 cp-glass border border-white/15 shadow-2xl p-5 flex flex-col text-gray-900 dark:text-white">
+                <h2 class="text-xl font-extrabold mb-4">Calendrier • Aujourd'hui</h2>
+                <div class="space-y-3 overflow-y-auto no-scrollbar">
+                    <div class="p-4 rounded-2xl bg-black/5 dark:bg-white/10 border-l-4 border-red-500 flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-bold text-red-400">17:30 – 18:30</div>
+                            <div class="text-base font-bold">Rendez-vous Dentiste • Centre Jaude</div>
+                            <div class="text-xs text-gray-400">Place de Jaude, Clermont-Ferrand</div>
+                        </div>
+                        <button onclick="quickRouteTo('Place de Jaude, Clermont-Ferrand', 45.7768, 3.0822)" class="px-4 py-2.5 rounded-xl bg-[#33ccff] text-gray-950 font-bold text-xs sm:text-sm flex items-center gap-1.5 active:scale-95 transition">
+                            <span>🧭 Y aller</span>
+                        </button>
+                    </div>
+
+                    <div class="p-4 rounded-2xl bg-black/5 dark:bg-white/10 border-l-4 border-blue-500 flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-bold text-blue-400">20:00 – 22:00</div>
+                            <div class="text-base font-bold">Dîner entre amis</div>
+                            <div class="text-xs text-gray-400">Quartier Historique Montferrand</div>
+                        </div>
+                        <button onclick="quickRouteTo('Montferrand, Clermont-Ferrand', 45.7925, 3.1128)" class="px-4 py-2.5 rounded-xl bg-[#33ccff] text-gray-950 font-bold text-xs sm:text-sm flex items-center gap-1.5 active:scale-95 transition">
+                            <span>🧭 Y aller</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =================================================== -->
+            <!-- VUE H : VÉHICULE (TÉLÉMÉTRIE & ÉTAT VOITURE)        -->
+            <!-- =================================================== -->
+            <section id="app-vehicle" class="hidden w-full h-full rounded-[26px] bg-white/95 dark:bg-[#161618]/95 cp-glass border border-white/15 shadow-2xl p-5 flex flex-col justify-between text-gray-900 dark:text-white">
+                <div class="flex items-center justify-between pr-40">
+                    <div>
+                        <h2 class="text-xl font-extrabold">Tableau de Bord Véhicule</h2>
+                        <p class="text-xs text-gray-400">Connexion OBD / CarPlay • Tout est nominal</p>
+                    </div>
+                    <span class="px-3 py-1 rounded-full bg-green-500/20 text-green-400 text-xs font-bold border border-green-500/30">Système OK</span>
+                </div>
+
+                <div class="grid grid-cols-3 gap-4 my-auto">
+                    <div class="p-4 rounded-2xl bg-black/5 dark:bg-white/10 flex flex-col items-center justify-center text-center">
+                        <span class="text-2xl mb-1">⛽</span>
+                        <div class="text-2xl font-extrabold text-cyan-400">540 km</div>
+                        <div class="text-xs text-gray-400">Autonomie estimée (78%)</div>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-black/5 dark:bg-white/10 flex flex-col items-center justify-center text-center">
+                        <span class="text-2xl mb-1">🛞</span>
+                        <div class="text-2xl font-extrabold text-green-400">2.4 bar</div>
+                        <div class="text-xs text-gray-400">Pression des 4 pneus</div>
+                    </div>
+                    <div class="p-4 rounded-2xl bg-black/5 dark:bg-white/10 flex flex-col items-center justify-center text-center">
+                        <span class="text-2xl mb-1">🌡️</span>
+                        <div class="text-2xl font-extrabold text-amber-400">21.5 °C</div>
+                        <div class="text-xs text-gray-400">Habitacle • Ext. 14°C</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- =================================================== -->
+            <!-- VUE I : RÉGLAGES CARPLAY                            -->
+            <!-- =================================================== -->
+            <section id="app-settings" class="hidden w-full h-full rounded-[26px] bg-white/95 dark:bg-[#161618]/95 cp-glass border border-white/15 shadow-2xl p-5 flex flex-col justify-between text-gray-900 dark:text-white overflow-y-auto no-scrollbar">
+                <h2 class="text-xl font-extrabold mb-3">Réglages CarPlay</h2>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <!-- Apparence Jour / Nuit -->
+                    <div class="p-4 rounded-2xl bg-black/5 dark:bg-white/10 flex items-center justify-between">
+                        <div>
+                            <div class="font-bold text-sm">Apparence d'écran</div>
+                            <div class="text-xs text-gray-400">Adapter la luminosité pour la nuit</div>
+                        </div>
+                        <button onclick="toggleTheme()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold">
+                            Basculer Jour/Nuit
+                        </button>
+                    </div>
+
+                    <!-- GPS Réel -->
+                    <div class="p-4 rounded-2xl bg-black/5 dark:bg-white/10 flex items-center justify-between">
+                        <div>
+                            <div class="font-bold text-sm">GPS & Vitesse réelle</div>
+                            <div class="text-xs text-gray-400">Utiliser le capteur GPS du téléphone</div>
+                        </div>
+                        <button onclick="locateUserGPS()" class="px-4 py-2 rounded-xl bg-green-600 text-white text-xs font-bold">
+                            Activer GPS
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Choix du fond d'écran CarPlay -->
+                <div class="mt-3">
+                    <div class="text-sm font-bold mb-2">Fond d'écran CarPlay iOS 18</div>
+                    <div class="grid grid-cols-4 gap-3">
+                        <button onclick="setWallpaper(1)" class="h-14 rounded-2xl wallpaper-1-dark border-2 border-white/40 hover:scale-105 transition flex items-center justify-center text-xs font-bold text-white">Bleu Nuit</button>
+                        <button onclick="setWallpaper(2)" class="h-14 rounded-2xl wallpaper-2-dark border-2 border-white/40 hover:scale-105 transition flex items-center justify-center text-xs font-bold text-white">Aurore</button>
+                        <button onclick="setWallpaper(3)" class="h-14 rounded-2xl wallpaper-3-dark border-2 border-white/40 hover:scale-105 transition flex items-center justify-center text-xs font-bold text-white">Lagon</button>
+                        <button onclick="setWallpaper(4)" class="h-14 rounded-2xl wallpaper-4-dark border-2 border-white/40 hover:scale-105 transition flex items-center justify-center text-xs font-bold text-white">Carmin</button>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+
+        <!-- =================================================== -->
+        <!-- OVERLAY SIRI (COMMANDE VOCALE INTERACTIVE)          -->
+        <!-- =================================================== -->
+        <div id="siri-overlay" class="hidden fixed inset-0 z-50 bg-black/65 cp-glass flex-col items-center justify-end pb-8 px-6">
+            <div class="bg-[#1c1c1e]/95 border border-white/20 rounded-3xl p-5 max-w-lg w-full text-center shadow-2xl mb-4">
+                <p id="siri-prompt-text" class="text-lg font-bold text-white mb-3">« Bonjour, où souhaitez-vous aller ou que voulez-vous écouter ? »</p>
+                <div class="flex flex-wrap justify-center gap-2">
+                    <button onclick="executeSiriCommand('waze')" class="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold">🗺️ « Emmène-moi au Puy de Dôme »</button>
+                    <button onclick="executeSiriCommand('music')" class="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold">🎵 « Mets de la musique »</button>
+                    <button onclick="executeSiriCommand('call')" class="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/20 text-xs font-semibold">📞 « Appelle Camille »</button>
+                </div>
+            </div>
+            <button onclick="closeSiri()" class="w-16 h-16 rounded-full siri-orb siri-active border-2 border-white/40 shadow-2xl"></button>
+        </div>
+
+        <!-- =================================================== -->
+        <!-- MODALE SIGNALEMENT WAZE (POLICE, DANGER, TRAFIC)    -->
+        <!-- =================================================== -->
+        <div id="waze-report-modal" class="hidden fixed inset-0 z-50 bg-black/70 cp-glass items-center justify-center p-4">
+            <div class="bg-[#1b2234] border border-white/20 rounded-3xl p-6 max-w-md w-full text-center shadow-2xl">
+                <h3 class="text-xl font-extrabold text-white mb-4">Signaler sur Waze</h3>
+                <div class="grid grid-cols-2 gap-3 mb-5">
+                    <button onclick="addWazeAlert('👮 Police', '#3b82f6')" class="p-4 rounded-2xl bg-blue-500/20 hover:bg-blue-500/30 border border-blue-400/30 flex flex-col items-center gap-1 active:scale-95 transition">
+                        <span class="text-3xl">👮</span>
+                        <span class="font-bold text-sm">Police</span>
+                    </button>
+                    <button onclick="addWazeAlert('⚠️ Danger', '#f59e0b')" class="p-4 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 flex flex-col items-center gap-1 active:scale-95 transition">
+                        <span class="text-3xl">⚠️</span>
+                        <span class="font-bold text-sm">Danger</span>
+                    </button>
+                    <button onclick="addWazeAlert('🚗 Embouteillage', '#ef4444')" class="p-4 rounded-2xl bg-red-500/20 hover:bg-red-500/30 border border-red-400/30 flex flex-col items-center gap-1 active:scale-95 transition">
+                        <span class="text-3xl">🚗</span>
+                        <span class="font-bold text-sm">Trafic</span>
+                    </button>
+                    <button onclick="addWazeAlert('📸 Radar', '#8b5cf6')" class="p-4 rounded-2xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/30 flex flex-col items-center gap-1 active:scale-95 transition">
+                        <span class="text-3xl">📸</span>
+                        <span class="font-bold text-sm">Radar</span>
+                    </button>
+                </div>
+                <button onclick="closeWazeReportModal()" class="w-full py-3 rounded-2xl bg-white/10 hover:bg-white/20 font-bold text-sm">Annuler</button>
+            </div>
+        </div>
+
+        <!-- =================================================== -->
+        <!-- MODALE CONNEXION COMPTE APPLE MUSIC                 -->
+        <!-- =================================================== -->
+        <div id="apple-account-modal" class="hidden fixed inset-0 z-50 bg-black/70 cp-glass items-center justify-center p-4">
+            <div class="bg-[#1c1c1e] border border-white/20 rounded-3xl p-6 max-w-md w-full shadow-2xl">
+                <div class="flex items-center gap-3 mb-3">
+                    <div class="w-10 h-10 rounded-xl bg-[#fa243c] flex items-center justify-center text-white font-bold"></div>
+                    <div>
+                        <h3 class="text-lg font-extrabold">Compte Apple Music</h3>
+                        <p class="text-xs text-gray-400">Synchronisez votre bibliothèque et vos playlists</p>
+                    </div>
+                </div>
+                <input id="apple-id-input" type="email" placeholder="Identifiant Apple (ex: alex@icloud.com)" class="w-full px-4 py-3 rounded-xl bg-black/50 border border-white/15 text-sm text-white mb-3 focus:outline-none focus:border-[#fa243c]">
+                <div class="flex gap-2">
+                    <button onclick="connectAppleAccount()" class="flex-1 py-3 rounded-xl bg-[#fa243c] hover:bg-[#ff3b52] font-bold text-sm text-white">Connecter</button>
+                    <button onclick="closeAppleAccountModal()" class="px-4 py-3 rounded-xl bg-white/10 font-bold text-sm">Fermer</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- =================================================== -->
+        <!-- NOTIFICATION TOAST CARPLAY (BANDEAU DYNAMIQUE)      -->
+        <!-- =================================================== -->
+        <div id="carplay-toast" class="hidden fixed top-4 left-1/2 -translate-x-1/2 z-[100] bg-black/90 cp-glass border border-white/20 px-5 py-3 rounded-full shadow-2xl flex items-center gap-3 transition-all">
+            <span id="toast-icon" class="text-lg">ℹ️</span>
+            <span id="toast-text" class="text-sm font-semibold text-white">Notification CarPlay</span>
+        </div>
+
+    </div>
+
+    <!-- Lecteur Audio HTML5 caché pour les flux radio réels et les fichiers MP3 importés -->
+    <audio id="carplay-audio-player" crossorigin="anonymous"></audio>
+
+    <script>
+        /* ==========================================================================
+           1. ÉTAT GLOBAL DE L'APPLICATION CARPLAY
+           ========================================================================== */
+        const state = {
+            currentView: 'dashboard', // 'dashboard' | 'grid' | 'waze' | 'music' | 'phone' | 'messages' | 'calendar' | 'vehicle' | 'settings'
+            isDark: true,
+            wallpaper: 1,
+            userPos: [45.7772, 3.0870], // Clermont-Ferrand par défaut
+            isPlaying: false,
+            currentTrackIndex: 0,
+            appleConnected: false,
+            callInterval: null,
+            callSeconds: 0,
+            tracks: [
+                {
+                    title: "FIP Radio (Direct)",
+                    artist: "Radio France • Éclectique & Jazz",
+                    url: "https://icecast.radiofrance.fr/fip-midfi.mp3",
+                    isLive: true,
+                    color: "from-rose-500 via-pink-600 to-purple-700"
+                },
+                {
+                    title: "France Inter (Direct)",
+                    artist: "Radio France • Infos & Culture",
+                    url: "https://icecast.radiofrance.fr/franceinter-midfi.mp3",
+                    isLive: true,
+                    color: "from-red-600 via-rose-600 to-orange-500"
+                },
+                {
+                    title: "FIP Groove (Webradio)",
+                    artist: "Soul, Funk & Disco",
+                    url: "https://icecast.radiofrance.fr/fipgroove-midfi.mp3",
+                    isLive: true,
+                    color: "from-amber-500 via-orange-600 to-red-600"
+                },
+                {
+                    title: "FIP Electro (Webradio)",
+                    artist: "House, Ambient & Downtempo",
+                    url: "https://icecast.radiofrance.fr/fipelectro-midfi.mp3",
+                    isLive: true,
+                    color: "from-cyan-500 via-blue-600 to-indigo-700"
+                }
+            ]
+        };
+
+        let dashMap = null;
+        let wazeMap = null;
+        let dashCarMarker = null;
+        let wazeCarMarker = null;
+        let dashRouteLayer = null;
+        let wazeRouteLayer = null;
+
+        /* ==========================================================================
+           2. INITIALISATION AU CHARGEMENT DE LA PAGE
+           ========================================================================== */
+        window.onload = function () {
+            updateClock();
+            setInterval(updateClock, 1000);
+            initBatteryStatus();
+            initMaps();
+            renderMusicPlaylist();
+            updateMusicUI();
+        };
+
+        // Horloge temps réel dans la barre latérale
+        function updateClock() {
+            const now = new Date();
+            const hours = String(now.getHours()).padStart(2, '0');
+            const minutes = String(now.getMinutes()).padStart(2, '0');
+            document.getElementById('clock-display').innerText = `${hours}:${minutes}`;
+        }
+
+        // Niveau de batterie réel du téléphone si supporté par le navigateur
+        function initBatteryStatus() {
+            if ('getBattery' in navigator) {
+                navigator.getBattery().then(battery => {
+                    const updateBatt = () => {
+                        const pct = Math.round(battery.level * 100);
+                        const bar = document.getElementById('battery-level');
+                        bar.style.width = `${pct}%`;
+                        bar.className = `h-full rounded-[2px] ${pct < 20 ? 'bg-red-500' : 'bg-green-400'}`;
+                    };
+                    updateBatt();
+                    battery.addEventListener('levelchange', updateBatt);
+                }).catch(() => {});
+            }
+        }
+
+        // Notification Toast CarPlay
+        function showToast(icon, message) {
+            const toast = document.getElementById('carplay-toast');
+            document.getElementById('toast-icon').innerText = icon;
+            document.getElementById('toast-text').innerText = message;
+            toast.classList.remove('hidden');
+            clearTimeout(window.toastTimer);
+            window.toastTimer = setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 3500);
+        }
+
+        /* ==========================================================================
+           3. NAVIGATION ENTRE VUES CARPLAY (DASHBOARD / GRILLE / APPS)
+           ========================================================================== */
+        function hideAllViews() {
+            const ids = [
+                'view-dashboard', 'view-grid', 'app-waze', 'app-music',
+                'app-phone', 'app-messages', 'app-calendar', 'app-vehicle', 'app-settings'
+            ];
+            ids.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.classList.add('hidden');
+                    el.classList.remove('flex', 'grid');
+                }
+            });
+        }
+
+        function updateHomeButtonIcon(isDashboard) {
+            const iconGrid = document.getElementById('icon-grid');
+            const iconSplit = document.getElementById('icon-split');
+            if (isDashboard) {
+                iconGrid.classList.remove('hidden');
+                iconSplit.classList.add('hidden');
+            } else {
+                iconGrid.classList.add('hidden');
+                iconSplit.classList.remove('hidden');
+            }
+        }
+
+        function toggleHomeView() {
+            if (state.currentView === 'dashboard') {
+                openGrid();
+            } else {
+                openDashboard();
+            }
+        }
+
+        function openDashboard() {
+            hideAllViews();
+            const dash = document.getElementById('view-dashboard');
+            dash.classList.remove('hidden');
+            dash.classList.add('grid');
+            state.currentView = 'dashboard';
+            updateHomeButtonIcon(true);
+            setTimeout(() => {
+                if (dashMap) dashMap.invalidateSize();
+            }, 100);
+        }
+
+        function openGrid() {
+            hideAllViews();
+            const grid = document.getElementById('view-grid');
+            grid.classList.remove('hidden');
+            grid.classList.add('flex');
+            state.currentView = 'grid';
+            updateHomeButtonIcon(false);
+        }
+
+        function openApp(appName) {
+            hideAllViews();
+            updateHomeButtonIcon(false);
+            state.currentView = appName;
+
+            if (appName === 'whatsapp') {
+                // Réutilise l'interface Messages avec thème WhatsApp
+                const msgApp = document.getElementById('app-messages');
+                msgApp.classList.remove('hidden');
+                msgApp.classList.add('flex');
+                document.getElementById('msg-app-title').innerText = "WhatsApp • Lecture Vocale";
+                return;
+            }
+
+            if (appName === 'messages') {
+                document.getElementById('msg-app-title').innerText = "Messages • Lecture Vocale";
+            }
+
+            const target = document.getElementById(`app-${appName}`);
+            if (target) {
+                target.classList.remove('hidden');
+                if (appName === 'phone') {
+                    target.classList.add('grid');
+                } else if (appName === 'waze') {
+                    target.classList.add('block');
+                    setTimeout(() => {
+                        if (wazeMap) wazeMap.invalidateSize();
+                    }, 100);
+                } else {
+                    target.classList.add('flex');
+                }
+            }
+        }
+
+        /* ==========================================================================
+           4. CARTES GPS WAZE & NAVIGATION (LEAFLET + NOMINATIM + OSRM)
+           ========================================================================== */
+        function initMaps() {
+            const tileDark = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+            const carIcon = L.divIcon({
+                className: '',
+                html: `<div class="car-puck"><svg class="w-5 h-5 text-gray-950" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg></div>`,
+                iconSize: [36, 36],
+                iconAnchor: [18, 18]
+            });
+
+            // Carte miniature Dashboard
+            dashMap = L.map('dashboard-map', {
+                center: state.userPos,
+                zoom: 14,
+                zoomControl: false
+            });
+            L.tileLayer(tileDark, { maxZoom: 19 }).addTo(dashMap);
+            dashCarMarker = L.marker(state.userPos, { icon: carIcon }).addTo(dashMap);
+
+            // Carte plein écran Waze
+            wazeMap = L.map('waze-full-map', {
+                center: state.userPos,
+                zoom: 15,
+                zoomControl: true
+            });
+            L.tileLayer(tileDark, { maxZoom: 19 }).addTo(wazeMap);
+            wazeCarMarker = L.marker(state.userPos, { icon: carIcon }).addTo(wazeMap);
+        }
+
+        // Géolocalisation GPS réelle du téléphone
+        function locateUserGPS() {
+            if (!('geolocation' in navigator)) {
+                showToast('⚠️', 'GPS non disponible sur cet appareil');
+                return;
+            }
+            document.getElementById('gps-btn-text').innerText = 'Recherche GPS...';
+            navigator.geolocation.watchPosition(
+                (pos) => {
+                    const lat = pos.coords.latitude;
+                    const lng = pos.coords.longitude;
+                    state.userPos = [lat, lng];
+
+                    // Vitesse réelle en km/h si disponible
+                    const speedKmh = pos.coords.speed ? Math.round(pos.coords.speed * 3.6) : 0;
+                    document.getElementById('dash-speed').innerText = speedKmh;
+                    document.getElementById('waze-speed').innerText = speedKmh;
+
+                    dashCarMarker.setLatLng(state.userPos);
+                    wazeCarMarker.setLatLng(state.userPos);
+                    dashMap.setView(state.userPos, 15);
+                    wazeMap.setView(state.userPos, 16);
+
+                    document.getElementById('gps-btn-text').innerText = 'GPS Actif';
+                    showToast('🛰️', 'Position GPS synchronisée');
+                },
+                (err) => {
+                    document.getElementById('gps-btn-text').innerText = 'Position GPS';
+                    showToast('📍', 'Autorisez la localisation pour le GPS réel');
+                },
+                { enableHighAccuracy: true }
+            );
+        }
+
+        // Recherche d'adresse via OpenStreetMap Nominatim
+        async function searchWazeAddress(isMobile = false) {
+            const inputId = isMobile ? 'waze-search-input-mobile' : 'waze-search-input';
+            const query = document.getElementById(inputId).value.trim();
+            if (!query) return;
+
+            showToast('🔍', `Recherche de "${query}"...`);
+            try {
+                const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=1`);
+                const data = await res.json();
+                if (data && data.length > 0) {
+                    const destLat = parseFloat(data[0].lat);
+                    const destLon = parseFloat(data[0].lon);
+                    const shortName = data[0].display_name.split(',')[0];
+                    await calculateRoute(shortName, destLat, destLon);
+                } else {
+                    showToast('❌', 'Adresse introuvable');
+                }
+            } catch (e) {
+                showToast('⚠️', 'Erreur de connexion carte');
+            }
+        }
+
+        function quickRouteTo(label, destLat, destLon) {
+            openApp('waze');
+            calculateRoute(label, destLat, destLon);
+        }
+
+        // Calcul d'itinéraire réel via OSRM
+        async function calculateRoute(destName, destLat, destLon) {
+            const [startLat, startLon] = state.userPos;
+            try {
+                const url = `https://router.project-osrm.org/route/v1/driving/${startLon},${startLat};${destLon},${destLat}?overview=full&geometries=geojson`;
+                const res = await fetch(url);
+                const data = await res.json();
+
+                if (data.routes && data.routes.length > 0) {
+                    const route = data.routes[0];
+                    const coords = route.geometry.coordinates.map(c => [c[1], c[0]]);
+                    const distKm = (route.distance / 1000).toFixed(1);
+                    const durMin = Math.max(1, Math.round(route.duration / 60));
+
+                    // Heure d'arrivée estimée
+                    const etaDate = new Date(Date.now() + route.duration * 1000);
+                    const etaStr = `${String(etaDate.getHours()).padStart(2, '0')}:${String(etaDate.getMinutes()).padStart(2, '0')}`;
+
+                    // Nettoyer ancien tracé
+                    if (dashRouteLayer) dashMap.removeLayer(dashRouteLayer);
+                    if (wazeRouteLayer) wazeMap.removeLayer(wazeRouteLayer);
+
+                    // Tracer itinéraire style Waze (violet/bleu)
+                    dashRouteLayer = L.polyline(coords, { color: '#7b61ff', weight: 6, opacity: 0.9 }).addTo(dashMap);
+                    wazeRouteLayer = L.polyline(coords, { color: '#7b61ff', weight: 8, opacity: 0.95 }).addTo(wazeMap);
+
+                    dashMap.fitBounds(dashRouteLayer.getBounds(), { padding: [25, 25] });
+                    wazeMap.fitBounds(wazeRouteLayer.getBounds(), { padding: [60, 60] });
+
+                    // Mettre à jour les bandeaux Waze et Dashboard
+                    document.getElementById('waze-instruction-dist').innerText = `${distKm} km • ${durMin} min`;
+                    document.getElementById('waze-instruction-text').innerText = `Direction : ${destName}`;
+                    document.getElementById('waze-eta-time').innerText = etaStr;
+                    document.getElementById('waze-eta-dur').innerText = `${durMin} min`;
+                    document.getElementById('waze-eta-dist').innerText = `${distKm} km`;
+                    document.getElementById('waze-cancel-route').classList.remove('hidden');
+
+                    document.getElementById('dash-nav-dist').innerText = `${durMin} min`;
+                    document.getElementById('dash-nav-street').innerText = `${destName} • Arrivée ${etaStr}`;
+
+                    showToast('🧭', `Itinéraire vers ${destName} (${durMin} min)`);
+                }
+            } catch (e) {
+                showToast('⚠️', 'Impossible de calculer l’itinéraire');
+            }
+        }
+
+        function clearRoute() {
+            if (dashRouteLayer) dashMap.removeLayer(dashRouteLayer);
+            if (wazeRouteLayer) wazeMap.removeLayer(wazeRouteLayer);
+            document.getElementById('waze-instruction-dist').innerText = 'Navigation prête';
+            document.getElementById('waze-instruction-text').innerText = 'Recherchez une destination ou activez le GPS';
+            document.getElementById('waze-eta-time').innerText = '--:--';
+            document.getElementById('waze-eta-dur').innerText = '-- min';
+            document.getElementById('waze-eta-dist').innerText = '0 km';
+            document.getElementById('waze-cancel-route').classList.add('hidden');
+            document.getElementById('dash-nav-dist').innerText = 'Clermont-Fd';
+            document.getElementById('dash-nav-street').innerText = 'Place de Jaude • Prêt à partir';
+        }
+
+        // Modale et ajout de signalements Waze sur la carte
+        function openWazeReportModal() {
+            const m = document.getElementById('waze-report-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+        function closeWazeReportModal() {
+            const m = document.getElementById('waze-report-modal');
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+        }
+        function addWazeAlert(label, color) {
+            closeWazeReportModal();
+            const alertIcon = L.divIcon({
+                className: '',
+                html: `<div style="background:${color}" class="px-2.5 py-1 rounded-full text-white font-bold text-xs shadow-lg border-2 border-white whitespace-nowrap">${label}</div>`,
+                iconAnchor: [30, 15]
+            });
+            L.marker(state.userPos, { icon: alertIcon }).addTo(wazeMap);
+            L.marker(state.userPos, { icon: alertIcon }).addTo(dashMap);
+            showToast('📣', `Signalement "${label}" partagé aux Wazers !`);
+        }
+
+        /* ==========================================================================
+           5. APPLE MUSIC, RADIOS DIRECTES & IMPORT FICHIERS AUDIO LOCAUX
+           ========================================================================== */
+        const audioPlayer = document.getElementById('carplay-audio-player');
+
+        function renderMusicPlaylist() {
+            const container = document.getElementById('music-playlist-container');
+            container.innerHTML = '';
+
+            state.tracks.forEach((track, idx) => {
+                const active = idx === state.currentTrackIndex;
+                const btn = document.createElement('button');
+                btn.onclick = () => selectTrack(idx);
+                btn.className = `w-full p-3 rounded-2xl flex items-center justify-between text-left transition active:scale-98 ${
+                    active
+                        ? 'bg-[#fa243c]/20 border border-[#fa243c]/50'
+                        : 'bg-black/5 dark:bg-white/5 hover:bg-white/10'
+                }`;
+                btn.innerHTML = `
+                    <div class="flex items-center gap-3 overflow-hidden">
+                        <div class="w-10 h-10 rounded-xl bg-gradient-to-br ${track.color} flex items-center justify-center text-white font-bold shrink-0">
+                            ${track.isLive ? '📻' : '🎵'}
+                        </div>
+                        <div class="overflow-hidden">
+                            <div class="font-bold text-sm truncate ${active ? 'text-[#fa243c]' : ''}">${track.title}</div>
+                            <div class="text-xs text-gray-400 truncate">${track.artist}</div>
+                        </div>
+                    </div>
+                    ${active && state.isPlaying ? '<span class="text-xs font-bold text-[#fa243c] px-2">EN COURS</span>' : ''}
+                `;
+                container.appendChild(btn);
+            });
+        }
+
+        function updateMusicUI() {
+            const track = state.tracks[state.currentTrackIndex];
+            document.getElementById('dash-track-title').innerText = track.title;
+            document.getElementById('dash-track-artist').innerText = track.artist;
+            document.getElementById('music-big-title').innerText = track.title;
+            document.getElementById('music-big-artist').innerText = track.artist;
+
+            document.getElementById('dash-album-art').className = `w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br ${track.color} flex items-center justify-center shadow-lg shrink-0 relative overflow-hidden`;
+            document.getElementById('music-big-art').className = `w-28 h-28 sm:w-36 sm:h-36 rounded-3xl bg-gradient-to-br ${track.color} flex items-center justify-center shadow-2xl mb-3 relative`;
+
+            const playSvg = `<path d="M8 5v14l11-7z"/>`;
+            const pauseSvg = `<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>`;
+
+            document.getElementById('dash-play-icon').innerHTML = state.isPlaying ? pauseSvg : playSvg;
+            document.getElementById('music-big-play-icon').innerHTML = state.isPlaying ? pauseSvg : playSvg;
+
+            const eq = document.getElementById('dash-eq');
+            if (state.isPlaying) eq.classList.remove('hidden');
+            else eq.classList.add('hidden');
+
+            renderMusicPlaylist();
+        }
+
+        function selectTrack(index) {
+            state.currentTrackIndex = index;
+            const track = state.tracks[index];
+            audioPlayer.src = track.url;
+            audioPlayer.play().then(() => {
+                state.isPlaying = true;
+                updateMusicUI();
+            }).catch(() => {
+                state.isPlaying = false;
+                updateMusicUI();
+                showToast('🔊', 'Appuyez sur Lecture pour démarrer l’audio');
+            });
+        }
+
+        function togglePlay() {
+            const track = state.tracks[state.currentTrackIndex];
+            if (!audioPlayer.src) {
+                audioPlayer.src = track.url;
+            }
+            if (state.isPlaying) {
+                audioPlayer.pause();
+                state.isPlaying = false;
+            } else {
+                audioPlayer.play().then(() => {
+                    state.isPlaying = true;
+                    updateMusicUI();
+                }).catch(() => {
+                    showToast('⚠️', 'Impossible de lire ce flux audio');
+                });
+            }
+            updateMusicUI();
+        }
+
+        function nextTrack() {
+            const next = (state.currentTrackIndex + 1) % state.tracks.length;
+            selectTrack(next);
+        }
+
+        function prevTrack() {
+            const prev = (state.currentTrackIndex - 1 + state.tracks.length) % state.tracks.length;
+            selectTrack(prev);
+        }
+
+        function setAudioVolume(val) {
+            audioPlayer.volume = parseFloat(val);
+        }
+
+        // Import de vrais fichiers MP3 / M4A / WAV depuis le téléphone de l'utilisateur
+        function handleAudioUpload(event) {
+            const files = Array.from(event.target.files);
+            if (!files.length) return;
+
+            files.forEach(file => {
+                const objectUrl = URL.createObjectURL(file);
+                const cleanName = file.name.replace(/\.[^/.]+$/, "");
+                state.tracks.unshift({
+                    title: cleanName,
+                    artist: "Bibliothèque Téléphone • Fichier Local",
+                    url: objectUrl,
+                    isLive: false,
+                    color: "from-emerald-500 via-teal-600 to-cyan-700"
+                });
+            });
+
+            selectTrack(0);
+            showToast('🎵', `${files.length} morceau(x) ajouté(s) depuis votre téléphone`);
+        }
+
+        // Connexion compte Apple Music simulée avec ajout de playlists personnalisées
+        function openAppleAccountModal() {
+            const m = document.getElementById('apple-account-modal');
+            m.classList.remove('hidden');
+            m.classList.add('flex');
+        }
+        function closeAppleAccountModal() {
+            const m = document.getElementById('apple-account-modal');
+            m.classList.add('hidden');
+            m.classList.remove('flex');
+        }
+        function connectAppleAccount() {
+            const email = document.getElementById('apple-id-input').value.trim() || 'conducteur@icloud.com';
+            closeAppleAccountModal();
+            state.appleConnected = true;
+            document.getElementById('apple-account-dot').className = 'w-2 h-2 rounded-full bg-green-400';
+            document.getElementById('apple-account-label').innerText = email.split('@')[0];
+
+            // Ajoute des stations Apple Music exclusives au catalogue
+            state.tracks.unshift(
+                {
+                    title: "Apple Music 1 (Direct)",
+                    artist: "Hits Mondiaux • Synchronisé",
+                    url: "https://icecast.radiofrance.fr/fiprock-midfi.mp3",
+                    isLive: true,
+                    color: "from-pink-600 via-red-600 to-amber-500"
+                },
+                {
+                    title: "Conduite Nocturne • Mix",
+                    artist: `Playlist de ${email.split('@')[0]}`,
+                    url: "https://icecast.radiofrance.fr/fipjazz-midfi.mp3",
+                    isLive: true,
+                    color: "from-indigo-600 via-purple-600 to-pink-600"
+                }
+            );
+            renderMusicPlaylist();
+            showToast('', `Compte Apple Music connecté (${email})`);
+        }
+
+        /* ==========================================================================
+           6. TÉLÉPHONE, MESSAGES VOCAUX (TTS) & SIRI
+           ========================================================================== */
+        function appendDial(char) {
+            const el = document.getElementById('dial-display');
+            if (el.innerText.length < 15) el.innerText += char;
+        }
+        function backspaceDial() {
+            const el = document.getElementById('dial-display');
+            el.innerText = el.innerText.slice(0, -1);
+        }
+
+        function startCall(name, number) {
+            openApp('phone');
+            document.getElementById('phone-keypad-view').classList.add('hidden');
+            const activeView = document.getElementById('phone-active-call-view');
+            activeView.classList.remove('hidden');
+            activeView.classList.add('flex');
+            document.getElementById('call-contact-name').innerText = name;
+            state.callSeconds = 0;
+
+            clearInterval(state.callInterval);
+            state.callInterval = setInterval(() => {
+                state.callSeconds++;
+                const mins = String(Math.floor(state.callSeconds / 60)).padStart(2, '0');
+                const secs = String(state.callSeconds % 60).padStart(2, '0');
+                document.getElementById('call-timer').innerText = `${mins}:${secs}`;
+            }, 1000);
+        }
+
+        function endCall() {
+            clearInterval(state.callInterval);
+            document.getElementById('phone-active-call-view').classList.add('hidden');
+            document.getElementById('phone-active-call-view').classList.remove('flex');
+            document.getElementById('phone-keypad-view').classList.remove('hidden');
+            showToast('📵', 'Appel terminé');
+        }
+
+        // Lecture vocale française via Web Speech API
+        function speakFrench(text) {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'fr-FR';
+                utterance.rate = 1.02;
+                window.speechSynthesis.speak(utterance);
+            }
+        }
+
+        function readMessageAloud(sender, text) {
+            showToast('🔊', `Siri lit le message de ${sender}...`);
+            speakFrench(`Message de ${sender} : ${text}`);
+        }
+
+        function sendQuickReply(replyText) {
+            showToast('✉️', `Envoyé : "${replyText}"`);
+            speakFrench(`Message envoyé : ${replyText}`);
+        }
+
+        // Assistant Siri
+        function triggerSiri() {
+            const overlay = document.getElementById('siri-overlay');
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+            speakFrench("Oui, je vous écoute ?");
+        }
+        function closeSiri() {
+            const overlay = document.getElementById('siri-overlay');
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+        }
+        function executeSiriCommand(cmd) {
+            closeSiri();
+            if (cmd === 'waze') {
+                speakFrench("Calcul de l'itinéraire vers le Puy de Dôme sur Waze.");
+                quickRouteTo('Puy de Dôme', 45.7720, 2.9642);
+            } else if (cmd === 'music') {
+                speakFrench("Lecture d'Apple Music.");
+                if (!state.isPlaying) togglePlay();
+            } else if (cmd === 'call') {
+                speakFrench("J'appelle Camille.");
+                startCall('Camille ❤️', '06 42 89 10 22');
+            }
+        }
+
+        /* ==========================================================================
+           7. THÈME JOUR / NUIT, FONDS D'ÉCRAN & PLEIN ÉCRAN VOITURE
+           ========================================================================== */
+        function toggleTheme() {
+            state.isDark = !state.isDark;
+            const html = document.documentElement;
+            if (state.isDark) {
+                html.classList.add('dark');
+                document.getElementById('theme-icon').innerText = '🌙';
+                document.getElementById('theme-label').innerText = 'Nuit';
+            } else {
+                html.classList.remove('dark');
+                document.getElementById('theme-icon').innerText = '☀️';
+                document.getElementById('theme-label').innerText = 'Jour';
+            }
+            applyWallpaperClass();
+        }
+
+        function setWallpaper(num) {
+            state.wallpaper = num;
+            applyWallpaperClass();
+            showToast('🖼️', `Fond d'écran CarPlay #${num} appliqué`);
+        }
+
+        function applyWallpaperClass() {
+            const root = document.getElementById('carplay-root');
+            root.classList.remove(
+                'wallpaper-1-dark', 'wallpaper-1-light',
+                'wallpaper-2-dark', 'wallpaper-2-light',
+                'wallpaper-3-dark', 'wallpaper-3-light',
+                'wallpaper-4-dark', 'wallpaper-4-light'
+            );
+            const mode = state.isDark ? 'dark' : 'light';
+            root.classList.add(`wallpaper-${state.wallpaper}-${mode}`);
+        }
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {
+                    showToast('📱', 'Utilisez "Ajouter à l’écran d’accueil" sur iOS pour le plein écran');
+                });
+            } else {
+                if (document.exitFullscreen) document.exitFullscreen();
+            }
+        }
+    </script>
+</body>
+</html>
